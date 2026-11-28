@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">VecinoSOS</string>
+    <string name="nav_sos">SOS</string>
+    <string name="nav_alerts">Alertas</string>
+    <string name="nav_neighbors">Vecinos</string>
+    <string name="sos_button_label">SOS</string>
+    <string name="sos_button_subtitle">TOCAR EN EMERGENCIA</string>
+    <string name="sos_active_title">EMERGENCIA ACTIVA</string>
+    <string name="sos_resolve_button">Estoy a salvo • Finalizar alerta</string>
+    <string name="sos_share_neighbors">Alertar a vecinos</string>
+    <string name="sos_sms_neighbors">Enviar SMS a vecinos</string>
+    <string name="sos_open_map">Ver ubicación en mapa</string>
+    <string name="gps_ready">Ubicación GPS lista</string>
+    <string name="gps_permission_needed">Permitir ubicación para SOS</string>
+    <string name="gps_fetching">Obteniendo ubicación exacta…</string>
+    <string name="gps_unavailable">Ubicación no disponible</string>
+    <string name="local_mode_badge">Modo local</string>
+    <string name="local_mode_title">Envío automático en la nube desactivado</string>
+    <string name="local_mode_message">Como no se habilitó Firebase, las alertas no se envían automáticamente a otros teléfonos en la nube. Tu SOS captura tu ubicación real y la comparte al instante por WhatsApp, SMS o mensajería con enlace de ubicación para VecinoSOS y Mapas.</string>
+    <string name="emergency_type_general">General</string>
+    <string name="emergency_type_medical">Médica</string>
+    <string name="emergency_type_security">Seguridad</string>
+    <string name="emergency_type_fire">Incendio</string>
+    <string name="alerts_empty_title">Sin alertas registradas</string>
+    <string name="alerts_empty_subtitle">Cuando presiones el botón SOS o abras un enlace de alerta vecinal, aparecerá aquí con su ubicación exacta.</string>
+    <string name="neighbors_empty_title">Aún no agregas vecinos</string>
+    <string name="neighbors_empty_subtitle">Guarda a tus vecinos de confianza para enviarles tu alerta SOS con ubicación por SMS o llamarlos con un toque.</string>
+</resources>

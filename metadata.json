@@ -1,0 +1,6 @@
+{
+  "name": "VecinoSOS",
+  "description": "Botón de emergencia SOS vecinal con alertas en tiempo real y ubicación exacta para vecinos cercanos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
