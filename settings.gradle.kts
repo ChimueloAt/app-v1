@@ -25,4 +25,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "VecinoSOS"
-include(":aplicación")
+include(":app")
