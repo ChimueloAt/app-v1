@@ -22,6 +22,18 @@ android {
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
+  signingConfigs {
+    getByName("debug") {
+      val keystoreFile = file("${System.getProperty("user.home")}/.android/debug.keystore")
+      if (keystoreFile.exists()) {
+        storeFile = keystoreFile
+      }
+      storePassword = "android"
+      keyAlias = "androiddebugkey"
+      keyPassword = "android"
+    }
+  }
+
   buildTypes {
     release {
       isCrunchPngs = false
@@ -31,6 +43,7 @@ android {
       // AI Studio.
     }
     debug {
+      signingConfig = signingConfigs.getByName("debug")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
     }
