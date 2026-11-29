@@ -22,6 +22,9 @@ jobs:
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Obtener SHA-1
+        run: gradle :app:signingReport --console=plain
+
       - name: Compilar APK de prueba
         run: gradle :app:assembleDebug
 
@@ -29,4 +32,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: apk-debug
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/debug/
