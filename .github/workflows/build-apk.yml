@@ -22,34 +22,25 @@ jobs:
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Generar debug.keystore si no existe
+      - name: Generar debug.keystore fijo
         run: |
-          mkdir -p /home/runner/.config/.android
-          if [ ! -f /home/runner/.config/.android/debug.keystore ]; then
-            keytool -genkeypair -v \
-              -keystore /home/runner/.config/.android/debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
-
-      - name: Compilar APK de prueba
-        run: gradle :app:assembleDebug
-
-      - name: Mostrar SHA-1 del APK
-        run: |
+          keytool -genkeypair -v \
+            -keystore app/debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
           keytool -list -v \
-            -keystore /home/runner/.config/.android/debug.keystore \
+            -keystore app/debug.keystore \
             -alias androiddebugkey \
             -storepass android \
-            -keypass android
+            -keypass android | grep -E "SHA1:|SHA256:"
 
-      - name: Guardar APK como descargable
+      - name: Subir debug.keystore como descargable
         uses: actions/upload-artifact@v4
         with:
-          name: apk-debug
-          path: app/build/outputs/apk/debug/
+          name: keystore-fijo
+          path: app/debug.keystore
