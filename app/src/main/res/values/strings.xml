@@ -16,5 +16,4 @@
     <string name="alerts_empty_subtitle">Cuando presiones el botón SOS o un vecino active una alerta en tu red, aparecerá aquí con su ubicación exacta.</string>
     <string name="local_mode_title">Modo local</string>
     <string name="local_mode_message">Estás usando la aplicación en modo local sin conexión a la nube.</string>
-    <string name="default_web_client_id">placeholder_client_id</string>
 </resources>
