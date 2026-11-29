@@ -22,26 +22,29 @@ jobs:
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Obtener SHA-1
-        run: |
-          mkdir -p /home/runner/.config/.android
-          keytool -genkeypair -v \
-            -keystore /home/runner/.config/.android/debug.keystore \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
-          keytool -list -v \
-            -keystore /home/runner/.config/.android/debug.keystore \
-            -alias androiddebugkey \
-            -storepass android \
-            -keypass android
-
       - name: Compilar APK de prueba
         run: gradle :app:assembleDebug
+
+      - name: Mostrar SHA-1 real del debug.keystore y APK
+        run: |
+          if [ -f "$HOME/.android/debug.keystore" ]; then
+            echo "=== Keystore estándar ==="
+            keytool -list -v \
+              -keystore "$HOME/.android/debug.keystore" \
+              -alias androiddebugkey \
+              -storepass android \
+              -keypass android | grep -E "Alias name|SHA1:|SHA256:" || true
+          fi
+
+          APK_PATH=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          echo "APK generado: $APK_PATH"
+          if [ -n "$APK_PATH" ]; then
+            BUILD_TOOLS_DIR=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
+            if [ -n "$BUILD_TOOLS_DIR" ] && [ -x "$BUILD_TOOLS_DIR/apksigner" ]; then
+              echo "=== Certificado real dentro del APK ==="
+              "$BUILD_TOOLS_DIR/apksigner" verify --print-certs "$APK_PATH" | grep -E "Signer #.* SHA-1 digest|Signer #.* SHA-256 digest" || true
+            fi
+          fi
 
       - name: Guardar APK como descargable
         uses: actions/upload-artifact@v4
