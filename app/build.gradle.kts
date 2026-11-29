@@ -24,10 +24,9 @@ android {
 
   signingConfigs {
     getByName("debug") {
-      val keystoreFile = file("${System.getProperty("user.home")}/.android/debug.keystore")
-      if (keystoreFile.exists()) {
-        storeFile = keystoreFile
-      }
+      val defaultConfigPath = file("/home/runner/.config/.android/debug.keystore")
+      val homePath = file("${System.getProperty("user.home")}/.android/debug.keystore")
+      storeFile = if (defaultConfigPath.exists()) defaultConfigPath else homePath
       storePassword = "android"
       keyAlias = "androiddebugkey"
       keyPassword = "android"
