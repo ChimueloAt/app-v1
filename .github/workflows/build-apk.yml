@@ -25,25 +25,12 @@ jobs:
       - name: Compilar APK de prueba
         run: gradle :app:assembleDebug
 
-      - name: Mostrar SHA-1 real del debug.keystore y APK
+      - name: Mostrar SHA-1 del APK
         run: |
-          if [ -f "$HOME/.android/debug.keystore" ]; then
-            echo "=== Keystore estándar ==="
-            keytool -list -v \
-              -keystore "$HOME/.android/debug.keystore" \
-              -alias androiddebugkey \
-              -storepass android \
-              -keypass android | grep -E "Alias name|SHA1:|SHA256:" || true
-          fi
-
           APK_PATH=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
           echo "APK generado: $APK_PATH"
           if [ -n "$APK_PATH" ]; then
-            BUILD_TOOLS_DIR=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
-            if [ -n "$BUILD_TOOLS_DIR" ] && [ -x "$BUILD_TOOLS_DIR/apksigner" ]; then
-              echo "=== Certificado real dentro del APK ==="
-              "$BUILD_TOOLS_DIR/apksigner" verify --print-certs "$APK_PATH" | grep -E "Signer #.* SHA-1 digest|Signer #.* SHA-256 digest" || true
-            fi
+            keytool -printcert -jarfile "$APK_PATH" | grep -E "SHA1:|SHA256:" || true
           fi
 
       - name: Guardar APK como descargable
