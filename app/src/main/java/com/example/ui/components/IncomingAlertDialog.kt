@@ -26,21 +26,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.data.local.EmergencyAlertEntity
-import com.example.data.model.EmergencyType
+import com.example.data.remote.SosAlertDoc
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 @Composable
 fun IncomingAlertDialog(
-  alert: EmergencyAlertEntity,
+  alert: SosAlertDoc,
   onOpenInMaps: () -> Unit,
   onDismiss: () -> Unit,
 ) {
-  val emergencyType = EmergencyType.fromNameOrDefault(alert.emergencyType)
-  val timeFormatted =
-    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(alert.createdAtMillis))
+  val createdMillis = alert.createdAt?.toDate()?.time ?: System.currentTimeMillis()
+  val timeFormatted = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(createdMillis))
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -62,26 +60,11 @@ fun IncomingAlertDialog(
     },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        val who =
-          if (alert.houseReference.isNotBlank()) "${alert.senderName} (${alert.houseReference})"
-          else alert.senderName
         Text(
-          text = "$who presionó el botón SOS a las $timeFormatted.",
+          text = "Un vecino en tu red presionó el botón SOS a las $timeFormatted.",
           style = MaterialTheme.typography.bodyLarge,
           color = MaterialTheme.colorScheme.onSurface,
         )
-
-        Surface(
-          color = MaterialTheme.colorScheme.primaryContainer,
-          shape = MaterialTheme.shapes.small,
-        ) {
-          Text(
-            text = "Emergencia: ${emergencyType.displayName}",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-          )
-        }
 
         Surface(
           color = MaterialTheme.colorScheme.surfaceVariant,
@@ -101,13 +84,13 @@ fun IncomingAlertDialog(
             )
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
               Text(
-                text = "UBICACIÓN ORIGINAL",
+                text = "UBICACIÓN DE LA LLAMADA ORIGINAL",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold,
               )
               Text(
-                text = alert.address,
+                text = alert.locationLabel,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
               )

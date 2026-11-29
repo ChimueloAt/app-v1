@@ -1,53 +1,62 @@
 package com.example.ui
 
-import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.example.data.local.EmergencyAlertEntity
-import com.example.data.local.NeighborContactEntity
 import com.example.data.location.CapturedLocation
 import com.example.data.location.LocationTracker
-import com.example.data.model.EmergencyType
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.preferences.UserProfilePrefs
-import com.example.data.repository.EmergencyRepository
-import com.example.util.AlertShareHelper
+import com.example.data.remote.NeighborhoodDoc
+import com.example.data.remote.SosAlertDoc
+import com.example.data.remote.UserProfileDoc
+import com.example.data.repository.CloudEmergencyRepository
 import com.example.util.EmergencyFeedbackManager
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+sealed interface CloudStreamState<out T> {
+  data object Loading : CloudStreamState<Nothing>
+  data class Success<T>(val data: T) : CloudStreamState<T>
+  data class Error(val message: String) : CloudStreamState<Nothing>
+}
+
 data class SosUiState(
-  val activeAlert: EmergencyAlertEntity? = null,
-  val alertsHistory: List<EmergencyAlertEntity> = emptyList(),
-  val neighbors: List<NeighborContactEntity> = emptyList(),
-  val selectedEmergencyType: EmergencyType = EmergencyType.GENERAL,
-  val userName: String = "",
-  val houseReference: String = "",
+  val currentUserId: String = "",
+  val activeNeighborhood: NeighborhoodDoc? = null,
+  val activeOutgoingAlert: SosAlertDoc? = null,
+  val alertsHistory: List<SosAlertDoc> = emptyList(),
   val sirenEnabled: Boolean = true,
   val hasLocationPermission: Boolean = false,
   val currentLocationPreview: CapturedLocation? = null,
   val isFetchingLocation: Boolean = false,
-  val incomingAlertModal: EmergencyAlertEntity? = null,
+  val isSendingSos: Boolean = false,
+  val incomingAlertModal: SosAlertDoc? = null,
+  val cloudError: String? = null,
   val snackbarMessage: String? = null,
 )
 
 private data class TransientUiState(
-  val selectedEmergencyType: EmergencyType = EmergencyType.GENERAL,
   val hasLocationPermission: Boolean = false,
   val currentLocationPreview: CapturedLocation? = null,
   val isFetchingLocation: Boolean = false,
-  val incomingAlertModal: EmergencyAlertEntity? = null,
+  val isSendingSos: Boolean = false,
+  val incomingAlertModal: SosAlertDoc? = null,
   val snackbarMessage: String? = null,
 )
 
 class SosViewModel(
-  private val repository: EmergencyRepository,
+  private val currentUserId: String,
+  private val cloudRepository: CloudEmergencyRepository,
   private val preferencesRepository: UserPreferencesRepository,
   private val locationTracker: LocationTracker,
   private val feedbackManager: EmergencyFeedbackManager,
@@ -58,43 +67,148 @@ class SosViewModel(
       TransientUiState(hasLocationPermission = locationTracker.hasLocationPermission())
     )
 
+  private val seenIncomingAlertIds = mutableSetOf<String>()
+
+  private val userProfileStream: StateFlow<CloudStreamState<UserProfileDoc?>> =
+    cloudRepository
+      .observeUserProfile(currentUserId)
+      .combine(MutableStateFlow(Unit)) { doc, _ ->
+        CloudStreamState.Success(doc) as CloudStreamState<UserProfileDoc?>
+      }
+      .catch { error ->
+        val firestoreError =
+          generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (firestoreError == null && error is CancellationException) throw error
+        val root = firestoreError ?: error
+        Log.w(TAG, "Error observing user profile", root)
+        emit(CloudStreamState.Error(root.localizedMessage ?: "Error al cargar membresía"))
+      }
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = CloudStreamState.Loading,
+      )
+
+  private val neighborhoodsStream: StateFlow<CloudStreamState<List<NeighborhoodDoc>>> =
+    cloudRepository
+      .observeUserNeighborhoods(currentUserId)
+      .combine(MutableStateFlow(Unit)) { list, _ ->
+        CloudStreamState.Success(list) as CloudStreamState<List<NeighborhoodDoc>>
+      }
+      .catch { error ->
+        val firestoreError =
+          generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (firestoreError == null && error is CancellationException) throw error
+        val root = firestoreError ?: error
+        Log.w(TAG, "Error observing neighborhoods", root)
+        emit(CloudStreamState.Error(root.localizedMessage ?: "Error al cargar red vecinal"))
+      }
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = CloudStreamState.Loading,
+      )
+
+  private val alertsStream: StateFlow<CloudStreamState<List<SosAlertDoc>>> =
+    cloudRepository
+      .observeSosAlerts(currentUserId)
+      .combine(MutableStateFlow(Unit)) { list, _ ->
+        CloudStreamState.Success(list) as CloudStreamState<List<SosAlertDoc>>
+      }
+      .catch { error ->
+        val firestoreError =
+          generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (firestoreError == null && error is CancellationException) throw error
+        val root = firestoreError ?: error
+        Log.w(TAG, "Error observing SOS alerts", root)
+        emit(CloudStreamState.Error(root.localizedMessage ?: "Error al observar alertas"))
+      }
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = CloudStreamState.Loading,
+      )
+
   val uiState: StateFlow<SosUiState> =
     combine(
-        repository.activeOutgoingAlert,
-        repository.allAlerts,
-        repository.neighbors,
+        userProfileStream,
+        neighborhoodsStream,
+        alertsStream,
         preferencesRepository.userProfileFlow,
         transientState,
-      ) {
-        activeAlert,
-        alertsHistory,
-        neighbors,
-        profile: UserProfilePrefs,
-        transient: TransientUiState ->
+      ) { profileState, neighborhoodsState, alertsState, prefs, transient ->
+        val profileDoc = (profileState as? CloudStreamState.Success)?.data
+        val neighborhoods = (neighborhoodsState as? CloudStreamState.Success)?.data ?: emptyList()
+        val alerts = (alertsState as? CloudStreamState.Success)?.data ?: emptyList()
+
+        val activeNeighborhood =
+          neighborhoods.firstOrNull { it.id == profileDoc?.neighborhoodId }
+            ?: neighborhoods.firstOrNull()
+
+        val activeOutgoing =
+          alerts.firstOrNull { it.senderUid == currentUserId && it.status == "ACTIVE" }
+
+        val cloudError =
+          (alertsState as? CloudStreamState.Error)?.message
+            ?: (neighborhoodsState as? CloudStreamState.Error)?.message
+            ?: (profileState as? CloudStreamState.Error)?.message
+
         SosUiState(
-          activeAlert = activeAlert,
-          alertsHistory = alertsHistory,
-          neighbors = neighbors,
-          selectedEmergencyType = transient.selectedEmergencyType,
-          userName = profile.userName,
-          houseReference = profile.houseReference,
-          sirenEnabled = profile.sirenEnabled,
+          currentUserId = currentUserId,
+          activeNeighborhood = activeNeighborhood,
+          activeOutgoingAlert = activeOutgoing,
+          alertsHistory = alerts,
+          sirenEnabled = prefs.sirenEnabled,
           hasLocationPermission = transient.hasLocationPermission,
           currentLocationPreview = transient.currentLocationPreview,
           isFetchingLocation = transient.isFetchingLocation,
+          isSendingSos = transient.isSendingSos,
           incomingAlertModal = transient.incomingAlertModal,
+          cloudError = cloudError,
           snackbarMessage = transient.snackbarMessage,
         )
       }
       .stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = SosUiState(hasLocationPermission = locationTracker.hasLocationPermission()),
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue =
+          SosUiState(
+            currentUserId = currentUserId,
+            hasLocationPermission = locationTracker.hasLocationPermission(),
+          ),
       )
 
   init {
+    viewModelScope.launch { cloudRepository.ensureUserProfile() }
     if (locationTracker.hasLocationPermission()) {
       refreshLocationPreview()
+    }
+    observeIncomingNeighborAlerts()
+  }
+
+  private fun observeIncomingNeighborAlerts() {
+    viewModelScope.launch {
+      alertsStream.collect { state ->
+        if (state is CloudStreamState.Success) {
+          val incoming =
+            state.data.firstOrNull { alert ->
+              alert.status == "ACTIVE" &&
+                alert.senderUid != currentUserId &&
+                !seenIncomingAlertIds.contains(alert.id)
+            }
+          if (incoming != null) {
+            seenIncomingAlertIds.add(incoming.id)
+            feedbackManager.triggerSosFeedback(playTone = uiState.value.sirenEnabled)
+            transientState.update { it.copy(incomingAlertModal = incoming) }
+          }
+        }
+      }
     }
   }
 
@@ -124,133 +238,162 @@ class SosViewModel(
     }
   }
 
-  fun selectEmergencyType(type: EmergencyType) {
-    transientState.update { it.copy(selectedEmergencyType = type) }
-  }
-
-  fun triggerSos(note: String = "") {
+  fun triggerSos() {
     val snapshot = uiState.value
-    if (snapshot.activeAlert != null) return
+    if (snapshot.activeOutgoingAlert != null || snapshot.isSendingSos) return
 
     feedbackManager.triggerSosFeedback(playTone = snapshot.sirenEnabled)
 
-    val senderName = snapshot.userName.ifBlank { "Vecino" }
-    val previewLoc = snapshot.currentLocationPreview
-    val initialAddress =
-      when {
-        previewLoc != null -> previewLoc.address
-        snapshot.hasLocationPermission -> "Obteniendo ubicación exacta…"
-        else -> "Ubicación GPS sin permiso"
+    viewModelScope.launch {
+      transientState.update { it.copy(isSendingSos = true) }
+
+      val location: CapturedLocation? =
+        if (locationTracker.hasLocationPermission()) {
+          locationTracker.captureCurrentLocation() ?: snapshot.currentLocationPreview
+        } else {
+          snapshot.currentLocationPreview
+        }
+
+      if (location != null) {
+        transientState.update { it.copy(currentLocationPreview = location) }
       }
 
-    viewModelScope.launch {
-      val alertId =
-        repository.createAlert(
-          EmergencyAlertEntity(
-            senderName = senderName,
-            houseReference = snapshot.houseReference,
-            emergencyType = snapshot.selectedEmergencyType.name,
-            latitude = previewLoc?.latitude,
-            longitude = previewLoc?.longitude,
-            accuracyMeters = previewLoc?.accuracyMeters,
-            address = initialAddress,
-            note = note.trim(),
-            isIncomingNeighbor = false,
-            isActive = true,
+      var neighborhood = snapshot.activeNeighborhood
+      if (neighborhood == null) {
+        val code = CloudEmergencyRepository.generateDefaultCode()
+        val created = cloudRepository.createNeighborhood(name = "Mi Red Vecinal", rawCode = code)
+        if (created.isSuccess) {
+          neighborhood =
+            NeighborhoodDoc(
+              id = code,
+              ownerUid = currentUserId,
+              name = "Mi Red Vecinal",
+              memberUids = listOf(currentUserId),
+            )
+        }
+      }
+
+      if (neighborhood == null) {
+        transientState.update {
+          it.copy(
+            isSendingSos = false,
+            snackbarMessage = "No se pudo conectar con la red vecinal. Revisa tu conexión.",
           )
+        }
+        return@launch
+      }
+
+      val fallbackLabel =
+        if (locationTracker.hasLocationPermission()) "Señal GPS no disponible en este momento"
+        else "Ubicación GPS sin permiso"
+
+      val result =
+        cloudRepository.sendSosAlert(
+          neighborhood = neighborhood,
+          location = location,
+          fallbackLocationLabel = fallbackLabel,
         )
 
-      if (locationTracker.hasLocationPermission()) {
-        transientState.update { it.copy(isFetchingLocation = true) }
-        val fresh = locationTracker.captureCurrentLocation()
-        if (fresh != null) {
-          repository.updateAlertLocation(
-            alertId = alertId,
-            latitude = fresh.latitude,
-            longitude = fresh.longitude,
-            accuracyMeters = fresh.accuracyMeters,
-            address = fresh.address,
-          )
-          transientState.update {
-            it.copy(currentLocationPreview = fresh, isFetchingLocation = false)
-          }
-        } else {
-          if (previewLoc == null) {
-            repository.updateAlertLocation(
-              alertId = alertId,
-              latitude = null,
-              longitude = null,
-              accuracyMeters = null,
-              address = "Señal GPS no disponible en este momento",
-            )
-          }
-          transientState.update { it.copy(isFetchingLocation = false) }
-        }
+      transientState.update { state ->
+        state.copy(
+          isSendingSos = false,
+          snackbarMessage =
+            result.fold(
+              onSuccess = {
+                val neighborCount = (neighborhood.memberUids.size - 1).coerceAtLeast(0)
+                if (neighborCount > 0) {
+                  "Señal SOS enviada automáticamente a $neighborCount vecino${if (neighborCount == 1) "" else "s"}"
+                } else {
+                  "Alerta SOS activa. Comparte el código ${neighborhood.id} con tus vecinos para que la reciban automáticamente."
+                }
+              },
+              onFailure = { err ->
+                err.localizedMessage ?: "No se pudo enviar la señal SOS"
+              },
+            ),
+        )
       }
     }
   }
 
   fun resolveActiveAlert() {
-    val current = uiState.value.activeAlert ?: return
+    val active = uiState.value.activeOutgoingAlert ?: return
+    resolveAlertById(active.id)
+  }
+
+  fun resolveAlertById(alertId: String) {
     viewModelScope.launch {
-      repository.resolveAlert(current.id)
-      transientState.update {
-        it.copy(snackbarMessage = "Emergencia finalizada y guardada en el historial")
+      val result = cloudRepository.resolveSosAlert(alertId)
+      transientState.update { state ->
+        state.copy(
+          snackbarMessage =
+            result.fold(
+              onSuccess = { "Emergencia finalizada" },
+              onFailure = { it.localizedMessage ?: "No se pudo finalizar la alerta" },
+            )
+        )
       }
     }
   }
 
-  fun resolveAlertById(alertId: Long) {
+  fun deleteAlert(alertId: String) {
     viewModelScope.launch {
-      repository.resolveAlert(alertId)
-      transientState.update { it.copy(snackbarMessage = "Alerta marcada como resuelta") }
+      val result = cloudRepository.deleteSosAlert(alertId)
+      if (result.isFailure) {
+        transientState.update {
+          it.copy(snackbarMessage = result.exceptionOrNull()?.localizedMessage ?: "Error al eliminar")
+        }
+      }
     }
   }
 
-  fun deleteAlert(alertId: Long) {
-    viewModelScope.launch { repository.deleteAlert(alertId) }
-  }
-
-  fun addNeighbor(name: String, phone: String, houseRef: String) {
-    if (name.isBlank() || phone.isBlank()) return
+  fun createNeighborhood(name: String, code: String) {
     viewModelScope.launch {
-      repository.addNeighbor(name = name, phone = phone, houseReference = houseRef)
-      transientState.update { it.copy(snackbarMessage = "Vecino agregado a tu red") }
+      val result = cloudRepository.createNeighborhood(name, code)
+      transientState.update { state ->
+        state.copy(
+          snackbarMessage =
+            result.fold(
+              onSuccess = { createdCode -> "Red vecinal $createdCode creada" },
+              onFailure = { it.localizedMessage ?: "No se pudo crear la red" },
+            )
+        )
+      }
     }
   }
 
-  fun deleteNeighbor(contactId: Long) {
+  fun joinNeighborhood(code: String) {
     viewModelScope.launch {
-      repository.deleteNeighbor(contactId)
-      transientState.update { it.copy(snackbarMessage = "Contacto eliminado") }
+      val result = cloudRepository.joinNeighborhood(code)
+      transientState.update { state ->
+        state.copy(
+          snackbarMessage =
+            result.fold(
+              onSuccess = { joinedCode -> "Te uniste a la red $joinedCode" },
+              onFailure = { it.localizedMessage ?: "No se pudo unir a la red" },
+            )
+        )
+      }
     }
   }
 
-  fun updateProfile(name: String, houseRef: String) {
+  fun leaveNeighborhood(code: String) {
     viewModelScope.launch {
-      preferencesRepository.updateProfile(name = name, houseReference = houseRef)
-      transientState.update { it.copy(snackbarMessage = "Identidad vecinal guardada") }
+      val result = cloudRepository.leaveNeighborhood(code)
+      transientState.update { state ->
+        state.copy(
+          snackbarMessage =
+            result.fold(
+              onSuccess = { "Saliste de la red $code" },
+              onFailure = { it.localizedMessage ?: "No se pudo salir de la red" },
+            )
+        )
+      }
     }
   }
 
   fun toggleSiren(enabled: Boolean) {
     viewModelScope.launch { preferencesRepository.setSirenEnabled(enabled) }
-  }
-
-  fun handleIncomingDeepLink(uri: Uri?) {
-    if (uri == null) return
-    importAlertFromText(uri.toString())
-  }
-
-  fun importAlertFromText(rawText: String): Boolean {
-    val parsed = AlertShareHelper.parseIncomingAlertTextOrUri(rawText) ?: return false
-    viewModelScope.launch {
-      val insertedId = repository.createAlert(parsed)
-      val savedAlert = parsed.copy(id = insertedId)
-      feedbackManager.triggerSosFeedback(playTone = uiState.value.sirenEnabled)
-      transientState.update { it.copy(incomingAlertModal = savedAlert) }
-    }
-    return true
   }
 
   fun dismissIncomingModal() {
@@ -266,7 +409,8 @@ class SosViewModel(
   }
 
   class Factory(
-    private val repository: EmergencyRepository,
+    private val currentUserId: String,
+    private val cloudRepository: CloudEmergencyRepository,
     private val preferencesRepository: UserPreferencesRepository,
     private val locationTracker: LocationTracker,
     private val feedbackManager: EmergencyFeedbackManager,
@@ -274,11 +418,16 @@ class SosViewModel(
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
       return SosViewModel(
-        repository = repository,
+        currentUserId = currentUserId,
+        cloudRepository = cloudRepository,
         preferencesRepository = preferencesRepository,
         locationTracker = locationTracker,
         feedbackManager = feedbackManager,
       ) as T
     }
+  }
+
+  private companion object {
+    const val TAG = "SosViewModel"
   }
 }

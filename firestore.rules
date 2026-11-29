@@ -1,0 +1,150 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidUser(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             (!('neighborhoodId' in data) || (data.neighborhoodId is string && data.neighborhoodId.size() <= 64)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidNeighborhood(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 50 &&
+             data.memberUids[0] is string &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSosAlert(data) {
+      return data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.neighborhoodId is string && isValidId(data.neighborhoodId) &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 50 &&
+             data.memberUids[0] is string &&
+             data.status is string && data.status in ['ACTIVE', 'RESOLVED'] &&
+             (!('latitude' in data) || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90)) &&
+             (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180)) &&
+             (!('accuracyMeters' in data) || (data.accuracyMeters is number && data.accuracyMeters >= 0)) &&
+             data.locationLabel is string && data.locationLabel.size() >= 1 && data.locationLabel.size() <= 200 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time &&
+             (!('resolvedAt' in data) || (data.resolvedAt is timestamp && data.resolvedAt <= request.time));
+    }
+
+    match /users/{userId} {
+      allow get, list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'neighborhoodId', 'createdAt', 'updatedAt']) &&
+                       isValidUser(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUser(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['neighborhoodId', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    match /neighborhoods/{neighborhoodId} {
+      allow get: if isSignedIn() && isValidId(neighborhoodId);
+
+      allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+      allow create: if isSignedIn() &&
+                       isValidId(neighborhoodId) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().memberUids.size() == 1 &&
+                       (request.auth.uid in incoming().memberUids) &&
+                       incoming().keys().hasAll(['ownerUid', 'name', 'memberUids', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'name', 'memberUids', 'createdAt', 'updatedAt']) &&
+                       isValidNeighborhood(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(neighborhoodId) &&
+                       isValidNeighborhood(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (
+                           !(request.auth.uid in existing().memberUids) &&
+                           (request.auth.uid in incoming().memberUids) &&
+                           incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+                           incoming().memberUids.hasAll(existing().memberUids) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+                         ) ||
+                         (
+                           (request.auth.uid in existing().memberUids) &&
+                           !(request.auth.uid in incoming().memberUids) &&
+                           incoming().memberUids.size() == existing().memberUids.size() - 1 &&
+                           existing().memberUids.hasAll(incoming().memberUids) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+                         ) ||
+                         (
+                           existing().ownerUid == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(neighborhoodId) && existing().ownerUid == request.auth.uid;
+    }
+
+    match /sos_alerts/{alertId} {
+      allow get, list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+      allow create: if isSignedIn() &&
+                       isValidId(alertId) &&
+                       isValidSosAlert(incoming()) &&
+                       incoming().senderUid == request.auth.uid &&
+                       (request.auth.uid in incoming().memberUids) &&
+                       incoming().status == 'ACTIVE' &&
+                       incoming().keys().hasAll(['senderUid', 'neighborhoodId', 'memberUids', 'status', 'locationLabel', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['senderUid', 'neighborhoodId', 'memberUids', 'status', 'latitude', 'longitude', 'accuracyMeters', 'locationLabel', 'createdAt', 'updatedAt']) &&
+                       exists(/databases/$(database)/documents/neighborhoods/$(incoming().neighborhoodId)) &&
+                       (request.auth.uid in get(/databases/$(database)/documents/neighborhoods/$(incoming().neighborhoodId)).data.memberUids);
+
+      allow update: if isSignedIn() &&
+                       isValidId(alertId) &&
+                       isValidSosAlert(incoming()) &&
+                       existing().senderUid == request.auth.uid &&
+                       existing().status == 'ACTIVE' &&
+                       incoming().status == 'RESOLVED' &&
+                       incoming().senderUid == existing().senderUid &&
+                       incoming().neighborhoodId == existing().neighborhoodId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'resolvedAt']);
+
+      allow delete: if isSignedIn() && isValidId(alertId) && existing().senderUid == request.auth.uid;
+    }
+  }
+}

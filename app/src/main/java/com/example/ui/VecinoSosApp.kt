@@ -26,26 +26,47 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.R
+import com.example.data.location.LocationTracker
+import com.example.data.preferences.UserPreferencesRepository
+import com.example.data.repository.CloudEmergencyRepository
+import com.example.ui.auth.AuthScreen
+import com.example.ui.auth.GoogleAuthHelper
 import com.example.ui.components.IncomingAlertDialog
 import com.example.ui.screens.AlertsScreen
 import com.example.ui.screens.NeighborsScreen
 import com.example.ui.screens.SosHomeScreen
 import com.example.util.AlertShareHelper
+import com.example.util.EmergencyFeedbackManager
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
 
 object NavRoutes {
   const val SOS = "sos_home"
@@ -79,7 +100,7 @@ private val navItems =
     ),
     NavDestinationItem(
       route = NavRoutes.NEIGHBORS,
-      label = "Vecinos",
+      label = "Red",
       selectedIcon = Icons.Filled.Group,
       unselectedIcon = Icons.Outlined.Group,
       testTag = "nav_neighbors",
@@ -87,11 +108,56 @@ private val navItems =
   )
 
 @Composable
+fun AppContent() {
+  var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+
+  DisposableEffect(Unit) {
+    val listener = FirebaseAuth.AuthStateListener { auth -> currentUser = auth.currentUser }
+    Firebase.auth.addAuthStateListener(listener)
+    onDispose { Firebase.auth.removeAuthStateListener(listener) }
+  }
+
+  val user = currentUser
+  if (user == null) {
+    AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+  } else {
+    val uid = user.uid
+    key(uid) {
+      val viewModel: SosViewModel =
+        viewModel(
+          key = uid,
+          factory =
+            viewModelFactory {
+              initializer {
+                val app =
+                  checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                  }
+                val databaseId = app.getString(R.string.firestore_database_id)
+                val firestore = FirebaseFirestore.getInstance(databaseId)
+                SosViewModel(
+                  currentUserId = uid,
+                  cloudRepository = CloudEmergencyRepository(firestore),
+                  preferencesRepository = UserPreferencesRepository(app),
+                  locationTracker = LocationTracker(app),
+                  feedbackManager = EmergencyFeedbackManager(app),
+                )
+              }
+            },
+        )
+      VecinoSosApp(viewModel = viewModel)
+    }
+  }
+}
+
+@Composable
 fun VecinoSosApp(viewModel: SosViewModel) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val navController = rememberNavController()
   val snackbarHostState = remember { SnackbarHostState() }
   val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  val credentialManager = remember { CredentialManager.create(context) }
 
   LaunchedEffect(uiState.snackbarMessage) {
     val msg = uiState.snackbarMessage
@@ -105,7 +171,12 @@ fun VecinoSosApp(viewModel: SosViewModel) {
     IncomingAlertDialog(
       alert = incomingAlert,
       onOpenInMaps = {
-        val opened = AlertShareHelper.openLocationInMaps(context, incomingAlert)
+        val opened =
+          AlertShareHelper.openLocationInMaps(
+            context = context,
+            latitude = incomingAlert.latitude,
+            longitude = incomingAlert.longitude,
+          )
         if (!opened) {
           viewModel.showSnackbar("No se encontró una app de mapas instalada")
         }
@@ -116,7 +187,7 @@ fun VecinoSosApp(viewModel: SosViewModel) {
 
   val navBackStackEntry by navController.currentBackStackEntryAsState()
   val currentDestination = navBackStackEntry?.destination
-  val activeAlertsCount = uiState.alertsHistory.count { it.isActive }
+  val activeAlertsCount = uiState.alertsHistory.count { it.status == "ACTIVE" }
 
   fun navigateTo(route: String) {
     navController.navigate(route) {
@@ -190,32 +261,33 @@ fun VecinoSosApp(viewModel: SosViewModel) {
               uiState = uiState,
               onPermissionResult = viewModel::onPermissionResult,
               onRefreshLocation = viewModel::refreshLocationPreview,
-              onSelectEmergencyType = viewModel::selectEmergencyType,
-              onTriggerSos = { viewModel.triggerSos() },
+              onTriggerSos = viewModel::triggerSos,
               onResolveSos = viewModel::resolveActiveAlert,
               onToggleSiren = viewModel::toggleSiren,
+              onOpenNetworkSettings = { navigateTo(NavRoutes.NEIGHBORS) },
               onShowMessage = viewModel::showSnackbar,
             )
           }
 
           composable(NavRoutes.ALERTS) {
             AlertsScreen(
+              currentUserId = uiState.currentUserId,
               alerts = uiState.alertsHistory,
               onResolveAlert = viewModel::resolveAlertById,
               onDeleteAlert = viewModel::deleteAlert,
-              onImportAlertText = viewModel::importAlertFromText,
               onShowMessage = viewModel::showSnackbar,
             )
           }
 
           composable(NavRoutes.NEIGHBORS) {
             NeighborsScreen(
-              userName = uiState.userName,
-              houseReference = uiState.houseReference,
-              neighbors = uiState.neighbors,
-              onUpdateProfile = viewModel::updateProfile,
-              onAddNeighbor = viewModel::addNeighbor,
-              onDeleteNeighbor = viewModel::deleteNeighbor,
+              activeNeighborhood = uiState.activeNeighborhood,
+              onCreateNeighborhood = viewModel::createNeighborhood,
+              onJoinNeighborhood = viewModel::joinNeighborhood,
+              onLeaveNeighborhood = viewModel::leaveNeighborhood,
+              onSignOut = {
+                GoogleAuthHelper.signOut(credentialManager = credentialManager, scope = scope)
+              },
               onShowMessage = viewModel::showSnackbar,
             )
           }

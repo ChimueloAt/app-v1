@@ -14,26 +14,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Group
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.GroupAdd
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,112 +39,229 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.R
-import com.example.data.local.NeighborContactEntity
-import com.example.util.AlertShareHelper
+import com.example.data.remote.NeighborhoodDoc
+import com.example.data.repository.CloudEmergencyRepository
 
 @Composable
 fun NeighborsScreen(
-  userName: String,
-  houseReference: String,
-  neighbors: List<NeighborContactEntity>,
-  onUpdateProfile: (name: String, houseRef: String) -> Unit,
-  onAddNeighbor: (name: String, phone: String, houseRef: String) -> Unit,
-  onDeleteNeighbor: (Long) -> Unit,
+  activeNeighborhood: NeighborhoodDoc?,
+  onCreateNeighborhood: (name: String, code: String) -> Unit,
+  onJoinNeighborhood: (code: String) -> Unit,
+  onLeaveNeighborhood: (code: String) -> Unit,
+  onSignOut: () -> Unit,
   onShowMessage: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val context = LocalContext.current
-  var showAddNeighborDialog by remember { mutableStateOf(false) }
-  var showProfileDialog by remember { mutableStateOf(false) }
+  val clipboardManager = LocalClipboardManager.current
 
-  if (showAddNeighborDialog) {
-    AddNeighborDialog(
-      onAdd = { name, phone, house ->
-        onAddNeighbor(name, phone, house)
-        showAddNeighborDialog = false
+  var showCreateNetworkDialog by remember { mutableStateOf(false) }
+  var showJoinNetworkDialog by remember { mutableStateOf(false) }
+
+  if (showCreateNetworkDialog) {
+    CreateNeighborhoodDialog(
+      onCreate = { name, code ->
+        onCreateNeighborhood(name, code)
+        showCreateNetworkDialog = false
       },
-      onDismiss = { showAddNeighborDialog = false },
+      onDismiss = { showCreateNetworkDialog = false },
     )
   }
 
-  if (showProfileDialog) {
-    EditProfileDialog(
-      initialName = userName,
-      initialHouse = houseReference,
-      onSave = { name, house ->
-        onUpdateProfile(name, house)
-        showProfileDialog = false
+  if (showJoinNetworkDialog) {
+    JoinNeighborhoodDialog(
+      onJoin = { code ->
+        onJoinNeighborhood(code)
+        showJoinNetworkDialog = false
       },
-      onDismiss = { showProfileDialog = false },
+      onDismiss = { showJoinNetworkDialog = false },
     )
   }
 
-  Scaffold(
+  Box(
     modifier = modifier.fillMaxSize(),
-    floatingActionButton = {
-      FloatingActionButton(
-        onClick = { showAddNeighborDialog = true },
-        containerColor = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
-        modifier = Modifier.testTag("add_neighbor_fab"),
-      ) {
-        Icon(imageVector = Icons.Filled.Add, contentDescription = "Agregar vecino")
-      }
-    },
-  ) { innerPadding ->
-    Box(
-      modifier = Modifier.fillMaxSize().padding(innerPadding),
-      contentAlignment = Alignment.TopCenter,
+    contentAlignment = Alignment.TopCenter,
+  ) {
+    LazyColumn(
+      modifier = Modifier.fillMaxSize().widthIn(max = 600.dp).padding(horizontal = 20.dp),
+      contentPadding = PaddingValues(top = 16.dp, bottom = 32.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-      Column(modifier = Modifier.fillMaxSize().widthIn(max = 600.dp).padding(horizontal = 20.dp)) {
-        Column(modifier = Modifier.padding(top = 16.dp, bottom = 12.dp)) {
+      item {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "Red de vecinos",
+              style = MaterialTheme.typography.headlineMedium,
+              color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+              text = "Conexión automática anónima en tiempo real",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          IconButton(
+            onClick = onSignOut,
+            modifier = Modifier.size(48.dp).testTag("sign_out_button"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.Logout,
+              contentDescription = "Cerrar sesión",
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
+
+      item {
+        NeighborhoodCircleCard(
+          neighborhood = activeNeighborhood,
+          onCopyCode = { code ->
+            clipboardManager.setText(AnnotatedString(code))
+            onShowMessage("Código $code copiado")
+          },
+          onCreateClick = { showCreateNetworkDialog = true },
+          onJoinClick = { showJoinNetworkDialog = true },
+          onLeaveClick = { code -> onLeaveNeighborhood(code) },
+        )
+      }
+
+      item {
+        PrivacyGuaranteeCard()
+      }
+    }
+  }
+}
+
+@Composable
+private fun NeighborhoodCircleCard(
+  neighborhood: NeighborhoodDoc?,
+  onCopyCode: (String) -> Unit,
+  onCreateClick: () -> Unit,
+  onJoinClick: () -> Unit,
+  onLeaveClick: (String) -> Unit,
+) {
+  Card(
+    modifier = Modifier.fillMaxWidth().testTag("neighborhood_circle_card"),
+    colors =
+      CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+      ),
+    shape = MaterialTheme.shapes.large,
+  ) {
+    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Filled.Hub,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(26.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = "Red de vecinos",
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onBackground,
+            text = "RED VECINAL AUTOMÁTICA",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold,
           )
           Text(
-            text = "Contactos de confianza para tus alertas SOS",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = neighborhood?.name ?: "Sin red conectada",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
           )
         }
+      }
 
-        ProfileIdentityCard(
-          userName = userName,
-          houseReference = houseReference,
-          onEdit = { showProfileDialog = true },
+      if (neighborhood == null) {
+        Text(
+          text =
+            "Crea una red o únete con el código de tu barrio para que tus vecinos reciban la alerta SOS en sus teléfonos automáticamente.",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        if (neighbors.isEmpty()) {
-          EmptyNeighborsState(modifier = Modifier.weight(1f).fillMaxWidth())
-        } else {
-          LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(bottom = 88.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Button(
+            onClick = onCreateClick,
+            modifier = Modifier.weight(1f).height(48.dp).testTag("create_network_button"),
           ) {
-            items(items = neighbors, key = { it.id }) { neighbor ->
-              NeighborContactCard(
-                neighbor = neighbor,
-                onCall = {
-                  val dialed = AlertShareHelper.dialPhone(context, neighbor.phone)
-                  if (!dialed) {
-                    onShowMessage("No se pudo abrir el marcador telefónico")
-                  }
-                },
-                onDelete = { onDeleteNeighbor(neighbor.id) },
+            Text("Crear red")
+          }
+          OutlinedButton(
+            onClick = onJoinClick,
+            modifier = Modifier.weight(1f).height(48.dp).testTag("join_network_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.GroupAdd,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Unirme")
+          }
+        }
+      } else {
+        Surface(
+          onClick = { onCopyCode(neighborhood.id) },
+          color = MaterialTheme.colorScheme.surface,
+          shape = MaterialTheme.shapes.medium,
+          modifier = Modifier.fillMaxWidth().height(52.dp).testTag("copy_network_code_button"),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column {
+              Text(
+                text = "Código para vecinos: ${neighborhood.id}",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              val count = neighborhood.memberUids.size
+              Text(
+                text = "$count miembro${if (count == 1) "" else "s"} en esta red",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
+            Icon(
+              imageVector = Icons.Filled.ContentCopy,
+              contentDescription = "Copiar código de red",
+              tint = MaterialTheme.colorScheme.primary,
+            )
+          }
+        }
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          OutlinedButton(
+            onClick = onJoinClick,
+            modifier = Modifier.weight(1f).height(48.dp).testTag("switch_network_button"),
+          ) {
+            Text("Cambiar de red")
+          }
+          TextButton(
+            onClick = { onLeaveClick(neighborhood.id) },
+            modifier = Modifier.height(48.dp).testTag("leave_network_button"),
+          ) {
+            Text("Salir", color = MaterialTheme.colorScheme.error)
           }
         }
       }
@@ -157,13 +270,9 @@ fun NeighborsScreen(
 }
 
 @Composable
-private fun ProfileIdentityCard(
-  userName: String,
-  houseReference: String,
-  onEdit: () -> Unit,
-) {
+private fun PrivacyGuaranteeCard() {
   Card(
-    modifier = Modifier.fillMaxWidth().testTag("profile_identity_card"),
+    modifier = Modifier.fillMaxWidth().testTag("privacy_guarantee_card"),
     colors =
       CardDefaults.cardColors(
         containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
@@ -172,40 +281,27 @@ private fun ProfileIdentityCard(
   ) {
     Row(
       modifier = Modifier.fillMaxWidth().padding(16.dp),
-      verticalAlignment = Alignment.CenterVertically,
+      verticalAlignment = Alignment.Top,
       horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Icon(
-        imageVector = Icons.Filled.Home,
-        contentDescription = "Tu identidad vecinal",
-        tint = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.size(28.dp),
+        imageVector = Icons.Filled.Shield,
+        contentDescription = "Privacidad protegida",
+        tint = MaterialTheme.colorScheme.tertiary,
+        modifier = Modifier.size(26.dp),
       )
-      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-          text = "TU IDENTIDAD EN ALERTAS",
+          text = "PRIVACIDAD SIN DATOS PERSONALES",
           style = MaterialTheme.typography.labelSmall,
-          color = MaterialTheme.colorScheme.primary,
+          color = MaterialTheme.colorScheme.tertiary,
+          fontWeight = FontWeight.Bold,
         )
         Text(
-          text = userName.ifBlank { "Sin nombre configurado" },
-          style = MaterialTheme.typography.titleMedium,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
-          text = houseReference.ifBlank { "Agrega tu casa, depto o calle" },
+          text =
+            "Las alertas no muestran ni guardan tu nombre, correo, teléfono ni domicilio. Los demás vecinos solo ven el aviso de emergencia y la ubicación de la llamada original.",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-      IconButton(
-        onClick = onEdit,
-        modifier = Modifier.size(48.dp).testTag("edit_profile_button"),
-      ) {
-        Icon(
-          imageVector = Icons.Filled.Edit,
-          contentDescription = "Editar identidad",
-          tint = MaterialTheme.colorScheme.onSurface,
         )
       }
     }
@@ -213,141 +309,46 @@ private fun ProfileIdentityCard(
 }
 
 @Composable
-private fun EmptyNeighborsState(modifier: Modifier = Modifier) {
-  Column(
-    modifier = modifier.padding(24.dp),
-    horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.Center,
-  ) {
-    Icon(
-      imageVector = Icons.Filled.Group,
-      contentDescription = null,
-      tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-      modifier = Modifier.size(64.dp),
-    )
-    Spacer(modifier = Modifier.height(14.dp))
-    Text(
-      text = stringResource(R.string.neighbors_empty_title),
-      style = MaterialTheme.typography.titleLarge,
-      color = MaterialTheme.colorScheme.onBackground,
-      textAlign = TextAlign.Center,
-    )
-    Spacer(modifier = Modifier.height(8.dp))
-    Text(
-      text = stringResource(R.string.neighbors_empty_subtitle),
-      style = MaterialTheme.typography.bodyMedium,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-      textAlign = TextAlign.Center,
-    )
-  }
-}
-
-@Composable
-private fun NeighborContactCard(
-  neighbor: NeighborContactEntity,
-  onCall: () -> Unit,
-  onDelete: () -> Unit,
-) {
-  Card(
-    modifier = Modifier.fillMaxWidth().testTag("neighbor_card_${neighbor.id}"),
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    shape = MaterialTheme.shapes.medium,
-  ) {
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      Icon(
-        imageVector = Icons.Filled.Person,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.size(28.dp),
-      )
-      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-          text = neighbor.name,
-          style = MaterialTheme.typography.titleMedium,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-        val details =
-          if (neighbor.houseReference.isNotBlank()) "${neighbor.houseReference} • ${neighbor.phone}"
-          else neighbor.phone
-        Text(
-          text = details,
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-      IconButton(
-        onClick = onCall,
-        modifier = Modifier.size(48.dp).testTag("call_neighbor_${neighbor.id}"),
-      ) {
-        Icon(
-          imageVector = Icons.Filled.Call,
-          contentDescription = "Llamar a ${neighbor.name}",
-          tint = MaterialTheme.colorScheme.tertiary,
-        )
-      }
-      IconButton(
-        onClick = onDelete,
-        modifier = Modifier.size(48.dp).testTag("delete_neighbor_${neighbor.id}"),
-      ) {
-        Icon(
-          imageVector = Icons.Filled.DeleteOutline,
-          contentDescription = "Eliminar a ${neighbor.name}",
-          tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-    }
-  }
-}
-
-@Composable
-private fun AddNeighborDialog(
-  onAdd: (name: String, phone: String, houseRef: String) -> Unit,
+private fun CreateNeighborhoodDialog(
+  onCreate: (name: String, code: String) -> Unit,
   onDismiss: () -> Unit,
 ) {
   var name by remember { mutableStateOf("") }
-  var phone by remember { mutableStateOf("") }
-  var house by remember { mutableStateOf("") }
+  var code by remember { mutableStateOf(CloudEmergencyRepository.generateDefaultCode()) }
 
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text("Agregar vecino") },
+    title = { Text("Crear red vecinal") },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+          text = "Comparte este código una sola vez con tus vecinos para conectar sus teléfonos.",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         OutlinedTextField(
           value = name,
           onValueChange = { name = it },
-          label = { Text("Nombre") },
+          label = { Text("Nombre de la red") },
           singleLine = true,
-          modifier = Modifier.fillMaxWidth().testTag("neighbor_name_input"),
+          modifier = Modifier.fillMaxWidth().testTag("create_network_name_input"),
         )
         OutlinedTextField(
-          value = phone,
-          onValueChange = { phone = it },
-          label = { Text("Teléfono") },
-          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+          value = code,
+          onValueChange = { code = it.uppercase() },
+          label = { Text("Código de red") },
           singleLine = true,
-          modifier = Modifier.fillMaxWidth().testTag("neighbor_phone_input"),
-        )
-        OutlinedTextField(
-          value = house,
-          onValueChange = { house = it },
-          label = { Text("Casa / Depto (opcional)") },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth().testTag("neighbor_house_input"),
+          modifier = Modifier.fillMaxWidth().testTag("create_network_code_input"),
         )
       }
     },
     confirmButton = {
       Button(
-        onClick = { onAdd(name, phone, house) },
-        enabled = name.isNotBlank() && phone.isNotBlank(),
-        modifier = Modifier.height(48.dp).testTag("save_neighbor_button"),
+        onClick = { onCreate(name, code) },
+        enabled = name.trim().length >= 2 && code.trim().length >= 3,
+        modifier = Modifier.height(48.dp).testTag("confirm_create_network_button"),
       ) {
-        Text("Guardar")
+        Text("Crear")
       }
     },
     dismissButton = {
@@ -357,47 +358,38 @@ private fun AddNeighborDialog(
 }
 
 @Composable
-private fun EditProfileDialog(
-  initialName: String,
-  initialHouse: String,
-  onSave: (name: String, houseRef: String) -> Unit,
+private fun JoinNeighborhoodDialog(
+  onJoin: (code: String) -> Unit,
   onDismiss: () -> Unit,
 ) {
-  var name by remember { mutableStateOf(initialName) }
-  var house by remember { mutableStateOf(initialHouse) }
+  var code by remember { mutableStateOf("") }
 
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text("Tu identidad vecinal") },
+    title = { Text("Unirme a una red vecinal") },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-          text = "Este nombre y referencia aparecerán cuando envíes una alerta SOS.",
+          text = "Ingresa el código de la red creada por un vecino (ej. VEC-4821).",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         OutlinedTextField(
-          value = name,
-          onValueChange = { name = it },
-          label = { Text("Tu nombre") },
+          value = code,
+          onValueChange = { code = it.uppercase() },
+          label = { Text("Código de red") },
           singleLine = true,
-          modifier = Modifier.fillMaxWidth().testTag("profile_name_input"),
-        )
-        OutlinedTextField(
-          value = house,
-          onValueChange = { house = it },
-          label = { Text("Casa, depto o referencia") },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth().testTag("profile_house_input"),
+          modifier = Modifier.fillMaxWidth().testTag("join_network_code_input"),
         )
       }
     },
     confirmButton = {
       Button(
-        onClick = { onSave(name, house) },
-        modifier = Modifier.height(48.dp).testTag("save_profile_button"),
+        onClick = { onJoin(code) },
+        enabled = code.trim().length >= 3,
+        modifier = Modifier.height(48.dp).testTag("confirm_join_network_button"),
       ) {
-        Text("Guardar")
+        Text("Unirme")
       }
     },
     dismissButton = {

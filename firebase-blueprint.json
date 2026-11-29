@@ -1,0 +1,138 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Minimal technical membership record for an authenticated VecinoSOS user without personal data.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase Auth UID."
+        },
+        "neighborhoodId": {
+          "type": "string",
+          "description": "Joined neighborhood code."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "createdAt", "updatedAt"]
+    },
+    "Neighborhood": {
+      "title": "Neighborhood",
+      "description": "Neighborhood circle whose members automatically receive each other's real-time SOS alerts.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "UID of the creator."
+        },
+        "name": {
+          "type": "string",
+          "description": "Generic neighborhood label."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Bounded list of member UIDs (max 50)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["ownerUid", "name", "memberUids", "createdAt", "updatedAt"]
+    },
+    "SosAlert": {
+      "title": "SosAlert",
+      "description": "Anonymous real-time SOS emergency broadcast containing only emergency status and origin location.",
+      "type": "object",
+      "properties": {
+        "senderUid": {
+          "type": "string",
+          "description": "UID of the neighbor who pressed the SOS button."
+        },
+        "neighborhoodId": {
+          "type": "string",
+          "description": "Neighborhood circle ID."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Denormalized member UIDs authorized to receive this alert."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "RESOLVED"],
+          "description": "Lifecycle state of the emergency alert."
+        },
+        "latitude": {
+          "type": "number",
+          "description": "Origin latitude of the emergency SOS call."
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Origin longitude of the emergency SOS call."
+        },
+        "accuracyMeters": {
+          "type": "number",
+          "description": "GPS horizontal accuracy in meters."
+        },
+        "locationLabel": {
+          "type": "string",
+          "description": "Resolved street address or coordinate label of the emergency origin."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when SOS was pressed (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp (FieldValue.serverTimestamp())."
+        },
+        "resolvedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when emergency was resolved."
+        }
+      },
+      "required": [
+        "senderUid",
+        "neighborhoodId",
+        "memberUids",
+        "status",
+        "locationLabel",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Minimal user membership records isolated per authenticated UID."
+    },
+    "/neighborhoods/{neighborhoodId}": {
+      "schema": { "$ref": "#/entities/Neighborhood" },
+      "description": "Neighborhood emergency circles keyed by join code."
+    },
+    "/sos_alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/SosAlert" },
+      "description": "Real-time anonymous SOS emergency broadcasts scoped to neighborhood memberUids."
+    }
+  }
+}
