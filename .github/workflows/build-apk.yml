@@ -42,11 +42,11 @@ jobs:
 
       - name: Mostrar SHA-1 del APK
         run: |
-          APK_PATH=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
-          echo "APK generado: $APK_PATH"
-          if [ -n "$APK_PATH" ]; then
-            keytool -printcert -jarfile "$APK_PATH" | grep -E "SHA1:|SHA256:" || true
-          fi
+          keytool -list -v \
+            -keystore /home/runner/.config/.android/debug.keystore \
+            -alias androiddebugkey \
+            -storepass android \
+            -keypass android
 
       - name: Guardar APK como descargable
         uses: actions/upload-artifact@v4
