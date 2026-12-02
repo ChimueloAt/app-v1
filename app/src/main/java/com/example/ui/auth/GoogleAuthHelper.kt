@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
@@ -19,8 +20,8 @@ import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 
 object GoogleAuthHelper {
   private const val TAG = "Auth"
@@ -83,14 +84,19 @@ object GoogleAuthHelper {
         val result = credentialManager.getCredential(context = activity, request = request)
         val credential = result.credential
 
-        if (credential is GoogleIdTokenCredential) {
-          val firebaseCredential = GoogleAuthProvider.getCredential(credential.idToken, null)
+        if (
+          credential is CustomCredential &&
+          credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+        ) {
+          val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)
+          val firebaseCredential =
+            GoogleAuthProvider.getCredential(googleIdTokenCredential.idToken, null)
           Firebase.auth.signInWithCredential(firebaseCredential).await()
           withContext(NonCancellable) {
             onAuthSuccess()
           }
         } else {
-          onAuthError("No se recibió una credencial válida de Google.")
+          onAuthError("Tipo de credencial inesperado: ${credential.type}")
         }
       } catch (_: GetCredentialCancellationException) {
         onAuthCancelled()
