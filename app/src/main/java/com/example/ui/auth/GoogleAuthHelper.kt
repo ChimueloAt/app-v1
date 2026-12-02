@@ -6,13 +6,21 @@ import android.content.ContextWrapper
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import com.example.R
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import com.google.firebase.Firebase
-import com.google.firebase.auth.OAuthProvider
+import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.tasks.await
 
 object GoogleAuthHelper {
   private const val TAG = "Auth"
@@ -52,36 +60,59 @@ object GoogleAuthHelper {
       return
     }
 
-    val provider =
-      OAuthProvider.newBuilder("google.com")
-        .addCustomParameter("prompt", "select_account")
-        .build()
-
-    val pending = Firebase.auth.pendingAuthResult
-    if (pending != null) {
-      pending
-        .addOnSuccessListener { onAuthSuccess() }
-        .addOnFailureListener { e ->
-          Log.e(TAG, "Pending Google Sign-In failed", e)
-          onAuthError("Error al completar acceso: ${e.localizedMessage ?: e.message}")
-        }
+    val webClientId = context.getString(R.string.default_web_client_id)
+    if (webClientId.isBlank()) {
+      onAuthError("Falta configurar default_web_client_id en google-services.json.")
       return
     }
 
-    Firebase.auth
-      .startActivityForSignInWithProvider(activity, provider)
-      .addOnSuccessListener {
-        onAuthSuccess()
-      }
-      .addOnFailureListener { e ->
-        Log.e(TAG, "Google Sign-In failed", e)
-        val msg = e.localizedMessage ?: e.message ?: "Error al iniciar sesión con Google"
-        if (msg.contains("canceled", ignoreCase = true) || msg.contains("cancelled", ignoreCase = true)) {
+    val googleIdOption =
+      GetGoogleIdOption.Builder()
+        .setFilterByAuthorizedAccounts(false)
+        .setServerClientId(webClientId)
+        .setAutoSelectEnabled(false)
+        .build()
+
+    val request =
+      GetCredentialRequest.Builder()
+        .addCredentialOption(googleIdOption)
+        .build()
+
+    scope.launch {
+      try {
+        val result = credentialManager.getCredential(context = activity, request = request)
+        val credential = result.credential
+
+        if (credential is GoogleIdTokenCredential) {
+          val firebaseCredential = GoogleAuthProvider.getCredential(credential.idToken, null)
+          Firebase.auth.signInWithCredential(firebaseCredential).await()
+          withContext(NonCancellable) {
+            onAuthSuccess()
+          }
+        } else {
+          onAuthError("No se recibió una credencial válida de Google.")
+        }
+      } catch (_: GetCredentialCancellationException) {
+        onAuthCancelled()
+      } catch (e: GetCredentialException) {
+        Log.e(TAG, "Credential Manager sign-in failed", e)
+        val rawMsg = e.errorMessage?.toString() ?: e.localizedMessage ?: e.message ?: ""
+        if (
+          rawMsg.contains("cancel", ignoreCase = true) ||
+          e.type.contains("CANCELLATION", ignoreCase = true)
+        ) {
           onAuthCancelled()
         } else {
-          onAuthError(msg)
+          onAuthError(rawMsg.ifBlank { "Error al obtener cuenta de Google" })
         }
+      } catch (e: GoogleIdTokenParsingException) {
+        Log.e(TAG, "Failed to parse Google ID token", e)
+        onAuthError("Error al leer el token de Google.")
+      } catch (e: Exception) {
+        Log.e(TAG, "Firebase signInWithCredential failed", e)
+        onAuthError(e.localizedMessage ?: e.message ?: "Error al iniciar sesión con Google")
       }
+    }
   }
 
   fun signOut(
