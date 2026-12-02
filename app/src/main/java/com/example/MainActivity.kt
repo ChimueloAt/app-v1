@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
     val currentUserId = FirebaseAuth.getInstance().currentUser?.uid ?: ""
     SosViewModel.Factory(
       currentUserId = currentUserId,
-      cloudRepository = CloudEmergencyRepository(),
+      cloudRepository = CloudEmergencyRepository(applicationContext),
       preferencesRepository = UserPreferencesRepository(applicationContext),
       locationTracker = LocationTracker(applicationContext),
       feedbackManager = EmergencyFeedbackManager(applicationContext),
