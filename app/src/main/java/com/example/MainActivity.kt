@@ -8,17 +8,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
-import com.example.data.location.LocationTracker
-import com.example.data.preferences.UserPreferencesRepository
-import com.example.data.repository.CloudEmergencyRepository
 import com.example.ui.AppContent
-import com.example.ui.SosViewModel
-import com.example.ui.VecinoSosApp
 import com.example.ui.theme.VecinoSosTheme
-import com.example.util.EmergencyFeedbackManager
-import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.messaging.FirebaseMessaging
 
 class MainActivity : ComponentActivity() {
@@ -27,17 +19,6 @@ class MainActivity : ComponentActivity() {
     ActivityResultContracts.RequestPermission()
   ) { _ -> }
 
-  private val viewModel: SosViewModel by viewModels {
-    val currentUserId = FirebaseAuth.getInstance().currentUser?.uid ?: ""
-    SosViewModel.Factory(
-      currentUserId = currentUserId,
-      cloudRepository = CloudEmergencyRepository(applicationContext),
-      preferencesRepository = UserPreferencesRepository(applicationContext),
-      locationTracker = LocationTracker(applicationContext),
-      feedbackManager = EmergencyFeedbackManager(applicationContext),
-    )
-  }
-
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
@@ -45,7 +26,6 @@ class MainActivity : ComponentActivity() {
 
     setContent {
       VecinoSosTheme(darkTheme = true) {
-        VecinoSosApp(viewModel = viewModel)
         AppContent()
       }
     }
