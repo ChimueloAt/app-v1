@@ -38,12 +38,10 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.GpsOff
 import androidx.compose.material.icons.filled.Hub
-import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -580,24 +578,7 @@ private fun ActiveEmergencyContent(
       onOpenMaps = onOpenMap,
     )
 
-    Button(
-      onClick = onOpenMap,
-      modifier = Modifier.fillMaxWidth().height(50.dp).testTag("open_map_button"),
-      shape = MaterialTheme.shapes.medium,
-    ) {
-      Icon(
-        imageVector = Icons.Filled.Map,
-        contentDescription = null,
-        modifier = Modifier.size(20.dp),
-      )
-      Spacer(modifier = Modifier.width(8.dp))
-      Text(
-        text = "Ver en el mapa",
-        style = MaterialTheme.typography.labelLarge,
-      )
-    }
-
-    Spacer(modifier = Modifier.height(4.dp))
+    Spacer(modifier = Modifier.height(8.dp))
 
     OutlinedButton(
       onClick = onResolveSos,
