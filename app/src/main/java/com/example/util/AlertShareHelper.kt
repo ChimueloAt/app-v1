@@ -12,22 +12,33 @@ object AlertShareHelper {
     longitude: Double?,
     locationLabel: String? = null,
   ): Boolean {
-    val lat = latitude
-    val lng = longitude
+    val label = Uri.encode("Emergencia SOS")
 
-    if (lat != null && lng != null) {
-      val label = Uri.encode("Emergencia SOS")
-      val geoUri = Uri.parse("geo:$lat,$lng?q=$lat,$lng($label)")
-      val geoIntent = Intent(Intent.ACTION_VIEW, geoUri)
-      if (runCatching { context.startActivity(geoIntent) }.isSuccess) {
+    if (latitude != null && longitude != null) {
+      val geoUri = Uri.parse("geo:$latitude,$longitude?q=$latitude,$longitude($label)")
+      val gmapsIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {
+        setPackage("com.google.android.apps.maps")
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      if (runCatching { context.startActivity(gmapsIntent) }.isSuccess) {
         return true
       }
-      val webUri = Uri.parse("https://maps.google.com/?q=$lat,$lng")
+
+      val genericGeoIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      if (runCatching { context.startActivity(genericGeoIntent) }.isSuccess) {
+        return true
+      }
+
+      val webUri = Uri.parse("https://www.google.com/maps/search/?api=1&query=$latitude,$longitude")
+      val webIntent = Intent(Intent.ACTION_VIEW, webUri).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
       return runCatching {
-          context.startActivity(Intent(Intent.ACTION_VIEW, webUri))
-          true
-        }
-        .getOrDefault(false)
+        context.startActivity(Intent.createChooser(webIntent, "Abrir ubicación con"))
+        true
+      }.getOrDefault(false)
     }
 
     val queryText = locationLabel
@@ -41,16 +52,13 @@ object AlertShareHelper {
       ?: return false
 
     val encodedQuery = Uri.encode(queryText)
-    val searchGeoIntent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$encodedQuery"))
-    if (runCatching { context.startActivity(searchGeoIntent) }.isSuccess) {
-      return true
+    val searchUri = Uri.parse("https://www.google.com/maps/search/?api=1&query=$encodedQuery")
+    val searchIntent = Intent(Intent.ACTION_VIEW, searchUri).apply {
+      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
-
-    val searchWebUri = Uri.parse("https://maps.google.com/?q=$encodedQuery")
     return runCatching {
-        context.startActivity(Intent(Intent.ACTION_VIEW, searchWebUri))
-        true
-      }
-      .getOrDefault(false)
+      context.startActivity(Intent.createChooser(searchIntent, "Buscar ubicación con"))
+      true
+    }.getOrDefault(false)
   }
 }
