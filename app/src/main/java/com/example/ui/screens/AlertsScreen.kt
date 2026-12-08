@@ -94,9 +94,10 @@ fun AlertsScreen(
                     context = context,
                     latitude = alert.latitude,
                     longitude = alert.longitude,
+                    locationLabel = alert.locationLabel,
                   )
                 if (!opened) {
-                  onShowMessage("No se encontró una app de mapas instalada")
+                  onShowMessage("No hay ubicación disponible ni app de mapas para abrir")
                 }
               },
               onResolve = { onResolveAlert(alert.id) },
@@ -277,7 +278,11 @@ private fun AlertHistoryCard(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        if (alert.latitude != null && alert.longitude != null) {
+        val hasLocationData =
+          (alert.latitude != null && alert.longitude != null) ||
+            alert.locationLabel.isNotBlank()
+
+        if (!isOwnAlert && hasLocationData) {
           OutlinedButton(
             onClick = onOpenMaps,
             modifier = Modifier.weight(1f).height(48.dp),
@@ -288,7 +293,7 @@ private fun AlertHistoryCard(
               modifier = Modifier.size(16.dp),
             )
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Ver ubicación")
+            Text("Ver en el mapa")
           }
         }
 
